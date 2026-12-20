@@ -33,6 +33,11 @@ class ProtocolTest {
         assertNull(windows.take(103, 9))
     }
 
+    @Test fun burstOfEncodedFramesGetsDistinctIncreasingStamps() {
+        val stamps = FrameStamps()
+        assertEquals(listOf(100L, 101L, 102L, 105L, 106L), listOf(100L, 100L, 100L, 105L, 104L).map(stamps::next))
+    }
+
     @Test fun rotationPreservesCaptureBudgetAndEvenDimensions() {
         assertEquals(540 to 1212, SkydiveVideo.captureSize(1080, 2426))
         assertEquals(1212 to 540, SkydiveVideo.captureSize(2426, 1080))

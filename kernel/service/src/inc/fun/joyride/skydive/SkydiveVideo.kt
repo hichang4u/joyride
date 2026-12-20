@@ -83,6 +83,12 @@ internal class FrameWindows {
         pending.remove(timestamp)?.takeIf { it >= 0 && it == current }
 }
 
+/** The peer names a picture by its stamp. A codec can release several outputs in one millisecond. */
+internal class FrameStamps {
+    private val last = java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE)
+    fun next(ms: Long) = last.updateAndGet { maxOf(it + 1, ms) }
+}
+
 internal class SkydiveVideo(context: EglBase.Context,
     val generation: () -> Long, val frame: (Long, Long, Int, Int) -> Unit,
     val failed: () -> Unit) : VideoEncoderFactory {
@@ -108,6 +114,7 @@ internal class SkydiveVideo(context: EglBase.Context,
     private val factory = HardwareVideoEncoderFactory(context, false, false)
     private val start = System.nanoTime()
     private val ntp = System.currentTimeMillis() + 2_208_988_800_000L
+    private val stamps = FrameStamps()
     override fun getSupportedCodecs() = factory.supportedCodecs.filter { it.name == "H264" }.toTypedArray()
     override fun createEncoder(codec: VideoCodecInfo): VideoEncoder? {
         if (codec.name != "H264") return null
@@ -125,7 +132,7 @@ internal class SkydiveVideo(context: EglBase.Context,
                 encoder.initEncode(settings) { image, info ->
                     try {
                         val elapsed = (System.nanoTime() - start) / 1000
-                        val stamp = ntp + elapsed / 1000
+                        val stamp = stamps.next(ntp + elapsed / 1000)
                         val needed = image.buffer.remaining() + SkydiveFrames.HEADROOM
                         val storage = spare.getAndSet(null)?.takeIf { it.capacity() >= needed }
                             ?: ByteBuffer.allocateDirect(needed)
