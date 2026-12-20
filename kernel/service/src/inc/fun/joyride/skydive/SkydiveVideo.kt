@@ -37,6 +37,52 @@ internal object SkydiveFrames {
     }
 }
 
+// WebRTC can retime frames before encode. Keep the window on the pixels.
+internal interface Captured { val epoch: Long }
+
+internal fun tagged(buffer: VideoFrame.Buffer, epoch: Long): VideoFrame.Buffer {
+    fun crop(x: Int, y: Int, w: Int, h: Int, width: Int, height: Int) =
+        tagged(buffer.cropAndScale(x, y, w, h, width, height), epoch)
+    return if (buffer is VideoFrame.TextureBuffer) object : VideoFrame.TextureBuffer by buffer, Captured {
+        override val epoch = epoch
+        override fun getUnscaledWidth() = buffer.unscaledWidth
+        override fun getUnscaledHeight() = buffer.unscaledHeight
+        override fun applyTransformMatrix(matrix: android.graphics.Matrix, width: Int, height: Int) =
+            tagged(buffer.applyTransformMatrix(matrix, width, height), epoch) as VideoFrame.TextureBuffer
+        override fun cropAndScale(x: Int, y: Int, w: Int, h: Int, width: Int, height: Int) =
+            crop(x, y, w, h, width, height)
+    } else object : VideoFrame.Buffer by buffer, Captured {
+        override val epoch = epoch
+        // Keep Java buffers native across JNI, including the loopback I420 source.
+        override fun getBufferType() = VideoFrameBufferType.NATIVE
+        override fun cropAndScale(x: Int, y: Int, w: Int, h: Int, width: Int, height: Int) =
+            crop(x, y, w, h, width, height)
+    }
+}
+
+internal fun CapturerObserver.capture(frame: VideoFrame, epoch: Long) {
+    if (epoch >= 0) onFrameCaptured(VideoFrame(tagged(frame.buffer, epoch), frame.rotation, frame.timestampNs))
+}
+
+internal class FrameWindows {
+    private val pending = linkedMapOf<Long, Long>()
+    private var last = Long.MIN_VALUE
+
+    @Synchronized fun record(timestamp: Long, epoch: Long?) {
+        if (timestamp <= last) {
+            pending.remove(timestamp)
+            return
+        }
+        last = timestamp
+        if (epoch == null) return
+        if (pending.size >= 64) pending.remove(pending.keys.first())
+        pending[timestamp] = epoch
+    }
+
+    @Synchronized fun take(timestamp: Long, current: Long) =
+        pending.remove(timestamp)?.takeIf { it >= 0 && it == current }
+}
+
 internal class SkydiveVideo(context: EglBase.Context,
     val generation: () -> Long, val frame: (Long, Long, Int, Int) -> Unit,
     val failed: () -> Unit) : VideoEncoderFactory {
@@ -70,10 +116,9 @@ internal class SkydiveVideo(context: EglBase.Context,
             // Reuse one allocation only after WebRTC releases its last reference.
             // Never block the codec if the previous frame is still in flight.
             private val spare = AtomicReference<ByteBuffer>()
-            private val inputs = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+            private val inputs = FrameWindows()
             override fun encode(frame: VideoFrame, info: VideoEncoder.EncodeInfo): VideoCodecStatus {
-                if (inputs.size > 64) inputs.clear()
-                inputs[frame.timestampNs / 1_000_000] = generation()
+                inputs.record(frame.timestampNs, (frame.buffer as? Captured)?.epoch)
                 return encoder.encode(frame, info)
             }
             override fun initEncode(settings: VideoEncoder.Settings, callback: VideoEncoder.Callback) =
@@ -90,8 +135,8 @@ internal class SkydiveVideo(context: EglBase.Context,
                             .setCaptureTimeNs(image.captureTimeNs).setRotation(image.rotation)
                             .setFrameType(image.frameType).setQp(image.qp).createEncodedImage()
                         try {
-                            val epoch = inputs.remove(image.captureTimeNs / 1_000_000)
-                            if (epoch != null && epoch >= 0) frame(epoch, stamp, image.encodedWidth, image.encodedHeight)
+                            val epoch = inputs.take(image.captureTimeNs, generation())
+                            if (epoch != null) frame(epoch, stamp, image.encodedWidth, image.encodedHeight)
                             callback.onEncodedFrame(timed, info)
                         } finally { timed.release() }
                     } catch (_: Exception) { failed() }

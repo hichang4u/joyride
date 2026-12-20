@@ -39,6 +39,69 @@ class LoopbackTest {
         }
     }
 
+    @Test fun textureFramesKeepTheirCaptureWindow() {
+        PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
+        val egl = EglBase.create()
+        val epoch = java.util.concurrent.atomic.AtomicLong(7)
+        val metadata = java.util.concurrent.atomic.AtomicLong(-1)
+        val output = java.util.concurrent.LinkedBlockingQueue<Long>()
+        val video = SkydiveVideo(egl.eglBaseContext, epoch::get,
+            { window, _, _, _ -> metadata.set(window) }, { output.offer(-2) })
+        val encoder = checkNotNull(video.createEncoder(video.supportedCodecs.first()))
+        val factory = PeerConnectionFactory.builder().createPeerConnectionFactory()
+        val source = factory.createVideoSource(true)
+        val track = factory.createVideoTrack("texture", source)
+        val frames = java.util.concurrent.LinkedBlockingQueue<VideoFrame>()
+        val sink = VideoSink { it.retain(); frames.offer(it) }
+        val helper = SurfaceTextureHelper.create("Texture", egl.eglBaseContext)
+        helper.setTextureSize(320, 240)
+        val surface = android.view.Surface(helper.surfaceTexture)
+        try {
+            val settings = VideoEncoder.Settings(2, 320, 240, 500, 30, 1, false, VideoEncoder.Capabilities(false))
+            assertEquals(VideoCodecStatus.OK, encoder.initEncode(settings) { _, _ ->
+                // Metadata precedes the encoded output, even when a stale picture has none.
+                output.offer(metadata.getAndSet(-1))
+            })
+            track.addSink(sink)
+            source.capturerObserver.onCapturerStarted(true)
+            helper.startListening { source.capturerObserver.capture(it, epoch.get()) }
+            val info = VideoEncoder.EncodeInfo(arrayOf(EncodedImage.FrameType.VideoFrameKey))
+            fun encode(changeWindow: Boolean): Long {
+                val canvas = surface.lockCanvas(null)
+                canvas.drawColor(android.graphics.Color.BLUE)
+                surface.unlockCanvasAndPost(canvas)
+                val frame = checkNotNull(frames.poll(1500, java.util.concurrent.TimeUnit.MILLISECONDS)) { "No texture" }
+                try {
+                    val texture = frame.buffer as VideoFrame.TextureBuffer
+                    val transformed = texture.applyTransformMatrix(android.graphics.Matrix(), 320, 240)
+                    try {
+                        assertEquals(epoch.get(), (transformed as Captured).epoch)
+                        assertEquals(texture.unscaledWidth, transformed.unscaledWidth)
+                        assertEquals(texture.unscaledHeight, transformed.unscaledHeight)
+                    } finally { transformed.release() }
+                    if (changeWindow) epoch.incrementAndGet()
+                    assertEquals(VideoCodecStatus.OK, encoder.encode(frame, info))
+                } finally { frame.release() }
+                return checkNotNull(output.poll(1500, java.util.concurrent.TimeUnit.MILLISECONDS)) { "No encoded frame" }
+            }
+            assertEquals(7L, encode(false))
+            assertEquals(-1L, encode(true))
+            assertEquals(8L, encode(false))
+        } finally {
+            helper.stopListening()
+            track.removeSink(sink)
+            frames.forEach { it.release() }
+            encoder.release()
+            source.capturerObserver.onCapturerStopped()
+            surface.release()
+            helper.dispose()
+            track.dispose()
+            source.dispose()
+            factory.dispose()
+            egl.release()
+        }
+    }
+
     @Test fun webRtcAndCommands(): Unit = runBlocking {
         val started = SystemClock.elapsedRealtime()
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
@@ -123,7 +186,7 @@ class LoopbackTest {
                 val frames = launch {
                     while (isActive && !decoded.isCompleted) {
                         val frame = VideoFrame(JavaI420Buffer.allocate(540,1212),0,System.nanoTime())
-                        source.capturerObserver.onFrameCaptured(frame)
+                        source.capturerObserver.capture(frame, epoch.get())
                         frame.release()
                         delay(67)
                     }
@@ -159,7 +222,7 @@ class LoopbackTest {
                     val feed = launch {
                         while (isActive) {
                             val frame = VideoFrame(JavaI420Buffer.allocate(w,h), 0, System.nanoTime())
-                            source.capturerObserver.onFrameCaptured(frame)
+                            source.capturerObserver.capture(frame, epoch.get())
                             frame.release()
                             delay(67)
                         }
@@ -171,7 +234,7 @@ class LoopbackTest {
                     server.text("""{"type":"computer.label.updated","label":"Rotated","input_video_capture_ntp_ms":${picture.second}}""")
                     assertEquals("Rotated", received.receive())
                 }
-                probe?.run(egl.eglBaseContext, a, source, rates)
+                probe?.run(egl.eglBaseContext, a, source, rates, epoch.get())
             }
         } finally {
             calls.close()

@@ -207,7 +207,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 val sink = video!!.capturerObserver
                 capturer.initialize(helper, owner, object : CapturerObserver by sink {
                     override fun onFrameCaptured(frame: VideoFrame) {
-                        if (live && !closed && owner.generation >= 0) sink.onFrameCaptured(frame)
+                        if (live && !closed) sink.capture(frame, owner.generation)
                     }
                 })
                 capture = capturer

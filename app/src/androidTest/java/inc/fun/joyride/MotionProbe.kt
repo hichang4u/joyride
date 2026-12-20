@@ -70,11 +70,11 @@ internal class MotionProbe {
         }.members
     }
 
-    suspend fun run(egl: EglBase.Context, peer: PeerConnection, source: VideoSource, rates: List<Int>) {
+    suspend fun run(egl: EglBase.Context, peer: PeerConnection, source: VideoSource, rates: List<Int>, epoch: Long) {
         val helper = SurfaceTextureHelper.create("Scrolling", egl)
         helper.setTextureSize(540, 1212)
         val surface = Surface(helper.surfaceTexture)
-        helper.startListening { source.capturerObserver.onFrameCaptured(it) }
+        helper.startListening { source.capturerObserver.capture(it, epoch) }
         try {
             for (fps in rates) {
                 source.adaptOutputFormat(540, 1212, fps)

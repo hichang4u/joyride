@@ -6,6 +6,33 @@ import java.nio.ByteBuffer
 import org.json.JSONObject
 
 class ProtocolTest {
+    @Test fun scaledBufferKeepsCaptureWindow() {
+        val pixels = object : org.webrtc.VideoFrame.Buffer {
+            override fun getWidth() = 10
+            override fun getHeight() = 10
+            override fun retain() {}
+            override fun release() {}
+            override fun toI420() = error("Unexpected conversion")
+            override fun cropAndScale(x: Int, y: Int, w: Int, h: Int, width: Int, height: Int) = this
+        }
+        val scaled = tagged(pixels, 7).cropAndScale(0, 0, 10, 10, 5, 5)
+        assertEquals(7L, (scaled as Captured).epoch)
+    }
+
+    @Test fun delayedFramesNeverAcquireTheNextWindow() {
+        val windows = FrameWindows()
+        windows.record(100, 7)
+        assertNull(windows.take(100, 8))
+        windows.record(101, 8)
+        windows.record(102, null)
+        assertNull(windows.take(102, 8))
+        assertEquals(8L, windows.take(101, 8))
+        assertNull(windows.take(101, 8))
+        windows.record(103, 8)
+        windows.record(103, 9)
+        assertNull(windows.take(103, 9))
+    }
+
     @Test fun rotationPreservesCaptureBudgetAndEvenDimensions() {
         assertEquals(540 to 1212, SkydiveVideo.captureSize(1080, 2426))
         assertEquals(1212 to 540, SkydiveVideo.captureSize(2426, 1080))
