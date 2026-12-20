@@ -9,6 +9,18 @@ import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 
 class ChatCredentialsTest {
+    @Test fun signOutRejectsLateRefreshButAllowsNewLogin() {
+        val sessions = inc.`fun`.joyride.SessionRevision()
+        val refresh = sessions.current()
+        var saved = "old"
+        sessions.change { saved = "" }
+        assertThrows(IllegalStateException::class.java) { sessions.change(refresh) { saved = "old" } }
+        assertEquals("", saved)
+        sessions.change { saved = "new" }
+        assertThrows(IllegalStateException::class.java) { sessions.change(refresh) { saved = "old" } }
+        assertEquals("new", saved)
+    }
+
     private fun jwt(account: Any, plan: String = "business"): String {
         val auth = JSONObject().put("chatgpt_account_id", account).put("chatgpt_plan_type", plan)
         val claims = JSONObject().put("https://api.openai.com/auth", auth).toString()

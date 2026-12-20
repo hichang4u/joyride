@@ -9,6 +9,21 @@ import java.net.Socket
 class ChatLoginTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    @Test fun busyCallbackPortFailsBeforeOpeningBrowser() = runBlocking {
+        java.net.ServerSocket(1455, 1, java.net.InetAddress.getByName("127.0.0.1")).use {
+            val failure = runCatching {
+                ChatLogin(context).login(openBrowser = { _, _ -> error("Unexpected browser") }, awaitReturn = {})
+            }.exceptionOrNull()
+            assertTrue(failure is ChatLogin.CallbackUnavailable)
+        }
+    }
+
+    @Test fun idleConnectionDoesNotBlockCallback() {
+        Socket().use { idle ->
+            assertTrue(callback(autoReturn = false, idle = idle).startsWith("HTTP/1.1 200"))
+        }
+    }
+
     @Test fun authTabGetsOnlyTheCloseSignal() {
         val response = callback(autoReturn = true)
         assertTrue(response.startsWith("HTTP/1.1 302 Found\r\n"))
@@ -51,7 +66,7 @@ class ChatLoginTest {
 
     private class StopBeforeExchange : Exception()
 
-    private fun callback(autoReturn: Boolean, denied: Boolean = false, switching: Boolean = false) = runBlocking {
+    private fun callback(autoReturn: Boolean, denied: Boolean = false, switching: Boolean = false, idle: Socket? = null) = runBlocking {
         val browser = CompletableDeferred<android.net.Uri>()
         val resume = CompletableDeferred<Unit>()
         val result = async(Dispatchers.IO) {
@@ -71,7 +86,10 @@ class ChatLoginTest {
             // A stray request must not close the listener or trigger a redirect.
             assertEquals("", request("wrong-state", "code=ignored"))
             val query = if (denied) "error=access_denied&code=sample" else "code=sample"
+            idle?.connect(java.net.InetSocketAddress("127.0.0.1", 1455))
+            val start = android.os.SystemClock.elapsedRealtime()
             val response = request(expected, query)
+            if (idle != null) assertTrue(android.os.SystemClock.elapsedRealtime() - start < 2000)
             assertTrue(response.contains("Cache-Control: no-store"))
             assertTrue(response.contains("Referrer-Policy: no-referrer"))
             assertFalse(response.contains(expected))

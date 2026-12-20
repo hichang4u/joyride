@@ -43,6 +43,7 @@
     <string name="sign_in_channel">Sign-in</string>
     <string name="signing_in">Signing in to ChatGPT…</string>
     <string name="return_to_finish">Return to Joyride to finish signing in. You can close this tab.</string>
+    <string name="login_callback_unavailable">Could not open local sign-in port 1455. Close other sign-in windows and try again.</string>
     <string name="login_cancelled">Sign-in didn’t complete. Return to Joyride to try again.</string>
     <string name="pill_timeout">Max session length hit</string>
 </resources>

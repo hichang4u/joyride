@@ -314,6 +314,7 @@ class MainActivity : ComponentActivity() {
                 signInError = when (failure) {
                     null -> null
                     is ActivityNotFoundException -> "A web browser is required."
+                    is ChatLogin.CallbackUnavailable -> getString(R.string.login_callback_unavailable)
                     is ChatLogin.Denied -> "Sign-in didn’t complete. Try again."
                     is UnknownHostException -> "Couldn’t reach OpenAI. Check your connection and try again."
                     is TimeoutCancellationException, is java.net.SocketTimeoutException -> "Sign-in timed out. Try again."
