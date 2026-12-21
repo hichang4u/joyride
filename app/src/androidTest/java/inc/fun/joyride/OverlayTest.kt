@@ -239,6 +239,36 @@ class OverlayTest {
         }
     }
 
+    @Test fun penAndCaptionShareDesktopColorsAndPreserveHex() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val ink = SkydiveInk(activity)
+                ink.layout(0, 0, 540, 960)
+                val bitmap = Bitmap.createBitmap(540, 960, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                val pixels = IntArray(bitmap.width * bitmap.height)
+                for ((name, hex) in listOf("OrAnGe" to "#FF8D28", "PINK" to "#FF2D55",
+                        "primaryFill" to "#E6E6E6", "#FFA500" to "#FFA500")) {
+                    val expected = Color.parseColor(hex)
+                    val mark = JSONObject("""{"xy":[200,480],"size":32}""").put("color", name)
+                    assertTrue(ink.add(mark, bitmap.width, bitmap.height))
+                    ink.draw(canvas)
+                    assertEquals(name, expected, bitmap.getPixel(200, 480))
+                    ink.clear()
+                    bitmap.eraseColor(Color.TRANSPARENT)
+
+                    assertTrue(ink.add(mark.put("text", "Hello"), bitmap.width, bitmap.height))
+                    ink.draw(canvas)
+                    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                    assertTrue("Caption color $name", expected in pixels)
+                    ink.clear()
+                    bitmap.eraseColor(Color.TRANSPARENT)
+                }
+                bitmap.recycle()
+            }
+        }
+    }
+
     @Test fun inkUsesTheEntireCapturedFrameIncludingSystemBars() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
@@ -256,7 +286,7 @@ class OverlayTest {
                 }
                 ink.draw(canvas)
                 for ((x, y) in points) {
-                    assertEquals(0xff347aff.toInt(), bitmap.getPixel(x * w / 540, y * h / pictureHeight))
+                    assertEquals(0xff0088ff.toInt(), bitmap.getPixel(x * w / 540, y * h / pictureHeight))
                 }
                 ink.clear()
                 bitmap.recycle()

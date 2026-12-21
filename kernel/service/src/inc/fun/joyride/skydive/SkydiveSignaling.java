@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.function.LongSupplier;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 
@@ -43,15 +44,36 @@ final class SkydiveSignaling implements AutoCloseable {
             return code == 403 || (code == 400 && "entitlement".equals(category));
         }
 
+        boolean usageLimited() {
+            return "usage_limit".equals(category);
+        }
+
+        private static boolean isUsageLimit(Object id) {
+            return "rate_limit_exceeded".equals(id) || "usage_limit_reached".equals(id);
+        }
+
+        private static boolean hasUsageLimit(String body) {
+            try {
+                JSONObject response = new JSONObject(body);
+                JSONObject error = response.has("error") ? response.optJSONObject("error") : response;
+                return error != null && (isUsageLimit(error.opt("code")) || isUsageLimit(error.opt("type")));
+            } catch (JSONException ignored) {
+                return false;
+            }
+        }
+
         // Emit only local constants. A validation message can echo any
         // part of the request. Never forward it to RPC, logs or traces.
         private static String category(int code, InputStream detail) {
             if (code == 401 || code == 403) return "access";
-            if (code != 400) return "";
-            if (detail == null) return "empty";
+            if (code != 400 && code != 429) return "";
+            if (detail == null) return code == 400 ? "empty" : "";
             try (detail) {
                 byte[] bytes = detail.readNBytes(8192);
-                String message = new String(bytes, StandardCharsets.UTF_8).toLowerCase(java.util.Locale.ROOT);
+                String body = new String(bytes, StandardCharsets.UTF_8);
+                if (hasUsageLimit(body)) return "usage_limit";
+                if (code == 429) return "";
+                String message = body.toLowerCase(java.util.Locale.ROOT);
                 if (message.isBlank()) return "empty";
                 if (message.contains("<html")) return "html";
                 if (message.contains("platform") || message.contains("macos") || message.contains("android")) return "platform";
@@ -160,7 +182,7 @@ final class SkydiveSignaling implements AutoCloseable {
             }
             request.setReadTimeout(remaining(deadline));
             int status = request.getResponseCode();
-            if (status / 100 != 2) throw new Status(status, status == 400 ? request.getErrorStream() : null);
+            if (status / 100 != 2) throw new Status(status, status == 400 || status == 429 ? request.getErrorStream() : null);
             try (var in = request.getInputStream()) {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                 byte[] chunk = new byte[4096];

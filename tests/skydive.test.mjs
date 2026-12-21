@@ -210,6 +210,14 @@ const inkText = {type:'computer.ink',tool:'text1',points:['150,240'],color:'blue
 const stroke = {type:'computer.ink',tool:'pen',points:['105,90','100,95','105,100'],color:'blue',size:4};
 const clearInk = {type:'computer.annotations.clear'};
 
+test('pens and captions pass color names and hex values through to the renderer', () => {
+  for (const mark of [stroke, inkText]) {
+    for (const color of ['orange', 'Orange', 'PINK', '#FFA500']) {
+      assert.equal(desktopInk({...mark, color}, frame(1)).color, color);
+    }
+  }
+});
+
 test('uncolored captions use white while explicit colors, sizes and pen defaults survive', () => {
   const text = {...inkText, color:undefined, size:50};
   assert.deepEqual(desktopInk(text, frame(1)), {xy:[150,240],color:'white',size:50,text:'391'});

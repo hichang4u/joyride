@@ -72,6 +72,27 @@ test('only a startup access refusal triggers the account screen', async () => {
   }
 });
 
+test('only structured usage limits are named before and during a voice session', async () => {
+  for (const started of [false, true]) {
+    for (const [error, limited] of [
+      [{code:'rate_limit_exceeded'}, true],
+      [{type:'usage_limit_reached'}, true],
+      [{code:'usage_limit_reached'}, true],
+      [{code:'quota_exceeded'}, false],
+      [{code:'input_size_limit_exceeded'}, false],
+      [{message:'Video exceeds size limit'}, false],
+      [{message:'rate_limit_exceeded'}, false],
+      [{code:'invalid_access_token'}, false],
+    ]) {
+      const client = typedSession({voice:true, ready:() => {}});
+      client.answer({session,transport});
+      if (started) await client.receive(JSON.stringify(created));
+      await assert.rejects(client.receive(JSON.stringify({type:'error', error})),
+        e => (e.code === 'SKYDIVE_LIMIT') === limited);
+    }
+  }
+});
+
 test('errors after submission cannot imply that an instruction was never delivered', async () => {
   for (const active of [false, true]) {
     const {client, receive, accept} = setup();

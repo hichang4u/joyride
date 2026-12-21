@@ -16,7 +16,7 @@ internal class SkydiveCalls(
     private val activate: () -> Unit, private val end: (Outcome) -> Unit,
     private val dispatch: (String, JSONObject, (Boolean) -> Unit) -> Unit,
 ) : AutoCloseable {
-    enum class Outcome { FINISHED, FAILED, ACCESS_DENIED }
+    enum class Outcome { FINISHED, FAILED, ACCESS_DENIED, LIMITED }
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Skydive-protocol") }.asCoroutineDispatcher()
     private val scope = CoroutineScope(worker + SupervisorJob())
     private val main = Handler(Looper.getMainLooper())
@@ -38,6 +38,7 @@ internal class SkydiveCalls(
                 engine.function("endCall") { args ->
                     val outcome = when {
                         args[1] == true -> Outcome.ACCESS_DENIED
+                        args.getOrNull(2) == true -> Outcome.LIMITED
                         args[0] == true -> Outcome.FAILED
                         else -> Outcome.FINISHED
                     }

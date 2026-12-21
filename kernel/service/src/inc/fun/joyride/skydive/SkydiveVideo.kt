@@ -83,10 +83,28 @@ internal class FrameWindows {
         pending.remove(timestamp)?.takeIf { it >= 0 && it == current }
 }
 
-/** The peer names a picture by its stamp. A codec can release several outputs in one millisecond. */
-internal class FrameStamps {
-    private val last = java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE)
-    fun next(ms: Long) = last.updateAndGet { maxOf(it + 1, ms) }
+// The picture ID and the H.264 timing payload share an NTP millisecond.
+// Codec callbacks can arrive in the same millisecond even at 30 fps.
+internal class PictureClock(
+    private val now: () -> Long = System::nanoTime,
+    private val waitNanos: (Long) -> Unit = { java.util.concurrent.locks.LockSupport.parkNanos(it) },
+    private val origin: Long = System.currentTimeMillis() + 2_208_988_800_000L
+) {
+    private val start = now()
+    private var earliest = 0L
+
+    // Wait for real time to catch up, including after an early wake.
+    fun next(): Pair<Long, Long> {
+        var elapsed = now() - start
+        while (elapsed < earliest) {
+            check(!Thread.currentThread().isInterrupted)
+            waitNanos(earliest - elapsed)
+            elapsed = now() - start
+        }
+        val millis = elapsed / 1_000_000
+        earliest = (millis + 1) * 1_000_000
+        return (origin + millis) to (elapsed / 1000)
+    }
 }
 
 internal class SkydiveVideo(context: EglBase.Context,
@@ -112,9 +130,8 @@ internal class SkydiveVideo(context: EglBase.Context,
     }
 
     private val factory = HardwareVideoEncoderFactory(context, false, false)
-    private val start = System.nanoTime()
-    private val ntp = System.currentTimeMillis() + 2_208_988_800_000L
-    private val stamps = FrameStamps()
+    // Preserve the clock across encoder recreation on the same connection.
+    private val clock = PictureClock()
     override fun getSupportedCodecs() = factory.supportedCodecs.filter { it.name == "H264" }.toTypedArray()
     override fun createEncoder(codec: VideoCodecInfo): VideoEncoder? {
         if (codec.name != "H264") return null
@@ -131,19 +148,26 @@ internal class SkydiveVideo(context: EglBase.Context,
             override fun initEncode(settings: VideoEncoder.Settings, callback: VideoEncoder.Callback) =
                 encoder.initEncode(settings) { image, info ->
                     try {
-                        val elapsed = (System.nanoTime() - start) / 1000
-                        val stamp = stamps.next(ntp + elapsed / 1000)
                         val needed = image.buffer.remaining() + SkydiveFrames.HEADROOM
                         val storage = spare.getAndSet(null)?.takeIf { it.capacity() >= needed }
                             ?: ByteBuffer.allocateDirect(needed)
-                        val data = SkydiveFrames.timedSample(image.buffer, stamp, elapsed, storage)
-                        val timed = EncodedImage.builder().setBuffer(data) { spare.compareAndSet(null, storage) }
-                            .setEncodedWidth(image.encodedWidth).setEncodedHeight(image.encodedHeight)
-                            .setCaptureTimeNs(image.captureTimeNs).setRotation(image.rotation)
-                            .setFrameType(image.frameType).setQp(image.qp).createEncodedImage()
+                        val timed = synchronized(clock) {
+                            val (stamp, elapsed) = clock.next()
+                            val data = SkydiveFrames.timedSample(image.buffer, stamp, elapsed, storage)
+                            val timed = EncodedImage.builder().setBuffer(data) { spare.compareAndSet(null, storage) }
+                                .setEncodedWidth(image.encodedWidth).setEncodedHeight(image.encodedHeight)
+                                .setCaptureTimeNs(image.captureTimeNs).setRotation(image.rotation)
+                                .setFrameType(image.frameType).setQp(image.qp).createEncodedImage()
+                            try {
+                                val epoch = inputs.take(image.captureTimeNs, generation())
+                                if (epoch != null) frame(epoch, stamp, image.encodedWidth, image.encodedHeight)
+                                timed
+                            } catch (failure: Throwable) {
+                                timed.release()
+                                throw failure
+                            }
+                        }
                         try {
-                            val epoch = inputs.take(image.captureTimeNs, generation())
-                            if (epoch != null) frame(epoch, stamp, image.encodedWidth, image.encodedHeight)
                             callback.onEncodedFrame(timed, info)
                         } finally { timed.release() }
                     } catch (_: Exception) { failed() }

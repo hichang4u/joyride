@@ -26,7 +26,9 @@ const timers = {setTimeout(ms, _, {signal}) {
 }};
 const Buffer = {byteLength: utf8Size};
 const console = {error() {}};
-function finish(error) { endCall(Boolean(error), error?.code === 'SKYDIVE_ACCESS'); }
+function finish(error) {
+  endCall(Boolean(error), error?.code === 'SKYDIVE_ACCESS', error?.code === 'SKYDIVE_LIMIT');
+}
 function call(_, {method, params}) {
   if (method === 'skydive_frame') return Promise.resolve(picture);
   if (method === 'skydive_key_frame' || method === 'skydive_stop') return Promise.resolve(true);

@@ -33,15 +33,22 @@ class ProtocolTest {
         assertNull(windows.take(103, 9))
     }
 
-    @Test fun burstOfEncodedFramesGetsDistinctIncreasingStamps() {
-        val stamps = FrameStamps()
-        assertEquals(listOf(100L, 101L, 102L, 105L, 106L), listOf(100L, 100L, 100L, 105L, 104L).map(stamps::next))
-    }
-
     @Test fun rotationPreservesCaptureBudgetAndEvenDimensions() {
         assertEquals(540 to 1212, SkydiveVideo.captureSize(1080, 2426))
         assertEquals(1212 to 540, SkydiveVideo.captureSize(2426, 1080))
         assertEquals(540 to 540, SkydiveVideo.captureSize(1080, 1080))
+    }
+
+    @Test fun signalingRecognizesOnlyExplicitUsageLimits() {
+        fun limited(status: Int, body: String) =
+            SkydiveSignaling.Status(status, body.byteInputStream()).usageLimited()
+        assertTrue(limited(429, """{"error":{"type":"usage_limit_reached"}}"""))
+        assertTrue(limited(400, """{"code":"rate_limit_exceeded"}"""))
+        assertFalse(limited(429, """{"error":{"code":"input_size_limit_exceeded"}}"""))
+        assertFalse(limited(429, """{"message":"rate_limit_exceeded"}"""))
+        assertFalse(limited(429, "Too many requests"))
+        assertFalse(limited(403, """{"code":"rate_limit_exceeded"}"""))
+        assertFalse(SkydiveSignaling.Status(429, null).usageLimited())
     }
 
     @Test fun accessDenialIsSeparateFromLoginAndTransportErrors() {
@@ -55,6 +62,36 @@ class ProtocolTest {
         assertFalse(denied(429))
         assertFalse(denied(400, "invalid access token"))
         assertFalse(denied(400, "unsupported platform"))
+    }
+
+    @Test fun burstFramesWaitForTheNextRealMillisecond() {
+        var ns = 0L
+        val waits = mutableListOf<Long>()
+        val clock = PictureClock({ ns }, { waits.add(it); ns += it }, 4_000_000_000_000L)
+        ns = 591_100_000
+        val first = clock.next()
+        ns = 591_920_000
+        val second = clock.next()
+        assertEquals(first.first + 1, second.first)
+        assertEquals(592_000L, second.second)
+        assertEquals(listOf(80_000L), waits)
+        ns = 625_000_000
+        assertEquals(4_000_000_000_625L, clock.next().first)
+        assertEquals(1, waits.size)
+    }
+
+    @Test fun earlyWakeStillMatchesTheEmbeddedTimestamp() {
+        var ns = 0L
+        var wakes = 0
+        val clock = PictureClock({ ns }, { if (wakes++ > 0) ns += it }, 3_950_123_456_788L)
+        clock.next()
+        val (stamp, elapsed) = clock.next()
+        assertEquals(2, wakes)
+        val sample = SkydiveFrames.timedSample(ByteBuffer.wrap(byteArrayOf(0,0,1,101,1)), stamp, elapsed)
+        sample.position(23)
+        val seconds = sample.int.toLong() and 0xffffffffL
+        val millis = ((sample.int.toLong() and 0xffffffffL) * 1000) shr 32
+        assertEquals(stamp, seconds * 1000 + millis)
     }
 
     @Test fun timing() {

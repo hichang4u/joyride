@@ -65,6 +65,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
             SkydiveCalls.Outcome.FINISHED -> finish(null)
             SkydiveCalls.Outcome.FAILED -> finish("Session declined or interrupted")
             SkydiveCalls.Outcome.ACCESS_DENIED -> finish("Skydive access denied", denied = true)
+            SkydiveCalls.Outcome.LIMITED -> finish(USAGE_LIMIT_MESSAGE)
         }
     }, owner::dispatch)
     private fun finish(reason: String?, denied: Boolean = false) {
@@ -79,6 +80,18 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     }
 
     fun interrupt() = calls.post("interrupt")
+
+    fun setRecording(enabled: Boolean, applied: () -> Unit) {
+        scope.launch {
+            if (closed || !voice || (enabled && owner.muted != false)) return@launch
+            try {
+                if (enabled) pc!!.setAudioRecording(true)
+                check(mic!!.setEnabled(enabled))
+                if (!enabled) pc!!.setAudioRecording(false)
+                main.post { if (!closed) applied() }
+            } catch (_: Exception) { finish("Could not update microphone") }
+        }
+    }
 
     private val events = object : PeerEvents() {
         override fun onConnectionChange(state: PeerConnectionState) {
@@ -138,7 +151,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 peer.setAudioRecording(false)
                 if (voice) {
                     val source = f.createAudioSource(MediaConstraints()).also { audio = it }
-                    mic = f.createAudioTrack("mic", source).apply { setEnabled(false) }
+                    mic = f.createAudioTrack("mic", source).apply { check(setEnabled(false)) }
                     peer.addTransceiver(mic, RtpTransceiver.RtpTransceiverInit(SEND_RECV))
                 } else peer.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
                     RtpTransceiver.RtpTransceiverInit(SEND_ONLY))
@@ -175,7 +188,8 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 Description().also { peer.setRemoteDescription(it,
                     SessionDescription(SessionDescription.Type.ANSWER, answer.sdp())) }.await()
             } catch (e: SkydiveSignaling.Status) {
-                finish("Skydive HTTP ${e.code} ${e.category}", e.accessDenied())
+                if (e.usageLimited()) finish(USAGE_LIMIT_MESSAGE)
+                else finish("Skydive HTTP ${e.code} ${e.category}".trimEnd(), e.accessDenied())
             } catch (e: Exception) {
                 Log.w("Joyride", "$stage failed: " + e.javaClass.simpleName)
                 finish("$stage failed")
@@ -218,10 +232,6 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
                 capture = capturer
                 live = true
                 capturer.startCapture(size.first, size.second, SkydiveVideo.MAX_FPS)
-                if (voice && !closed) {
-                    pc!!.setAudioRecording(true)
-                    mic!!.setEnabled(true)
-                }
                 main.post { if (!closed) owner.connected(voice) }
             } catch (_: Exception) { finish("Screen capture failed") }
         }
@@ -253,6 +263,7 @@ internal class SkydivePeer(private val owner: SkydiveForeground, private val tas
     }
 
     companion object {
+        private const val USAGE_LIMIT_MESSAGE = "Skydive usage limit reached"
         private var initialized = false
         @Synchronized private fun initialize(context: Context) {
             if (initialized) return

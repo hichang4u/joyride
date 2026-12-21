@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a problem with installation, setup, or a Joyride session.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Joyride requires Android 13 or later. Check the [latest release](https://github.com/fundotinc/joyride/releases/latest) and [existing issues](https://github.com/fundotinc/joyride/issues) first.
+
+        If Google Play Protect blocked installation, please add your details to [#34](https://github.com/fundotinc/joyride/issues/34).
+  - type: input
+    id: phone
+    attributes:
+      label: Phone model
+      placeholder: Samsung Galaxy A17
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+      placeholder: Android 16
+    validations:
+      required: true
+  - type: input
+    id: joyride
+    attributes:
+      label: Joyride version
+      description: If installation failed, use the version on the download page.
+      placeholder: "0.1.27"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong?
+      description: |
+        Tell us what you did, what you expected, and what happened. Include the exact error message if you saw one.
+
+        This report is public. Leave out sign-in links, codes, and personal details. Check screenshots before attaching them.
+      placeholder: I tapped Start and approved screen sharing. Joyride returned to the home screen and showed “Session declined or interrupted.”
+    validations:
+      required: true

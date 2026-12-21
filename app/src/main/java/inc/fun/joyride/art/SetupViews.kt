@@ -559,7 +559,7 @@ internal class HomeView(context: Context, start: () -> Unit, options: (View) -> 
         button.contentDescription = context.getString(if (live) R.string.stop_session else R.string.start_voice)
         button.isEnabled = live || !pending
         button.isLongClickable = !live && !pending
-        menu.visibility = if (live || pending) INVISIBLE else VISIBLE
+        menu.visibility = if (pending) INVISIBLE else VISIBLE
         if (addWidget != null && !live && !pending && message.isEmpty()) {
             status.setText(R.string.add_widget)
             status.setTextColor(0xff67b3ff.toInt())

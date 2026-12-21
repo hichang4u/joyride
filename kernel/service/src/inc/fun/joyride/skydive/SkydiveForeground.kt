@@ -35,6 +35,8 @@ class SkydiveForeground : android.app.Service() {
     private var controls: SkydiveOverlays? = null
     private var gesture: SkydiveGesture? = null
     private var peer: SkydivePeer? = null
+    private var microphone: SessionMicrophone? = null
+    internal val muted get() = microphone?.muted
     private var target: SkydiveWindows.Target? = null
     private var serial = 0L
     private var w = 0
@@ -67,6 +69,10 @@ class SkydiveForeground : android.app.Service() {
             .setContentIntent(stop).setOngoing(true).build()
         val audio = if (task.isEmpty()) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or audio)
+        microphone = if (task.isEmpty()) SessionMicrophone(
+            record = { enabled, applied -> peer?.setRecording(enabled, applied) },
+            status = { if (active === this) MainActivity.update(getString(it)) }
+        ) else null
         current.value = this
         registerReceiver(locked, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         try {
@@ -88,9 +94,13 @@ class SkydiveForeground : android.app.Service() {
         if (active !== this) return
         main.removeCallbacks(deadline)
         controls?.connected(voice)
-        MainActivity.update(getString(if (voice) R.string.listening else R.string.working))
+        if (voice) microphone?.connect() else MainActivity.update(getString(R.string.working))
         observe()
         Log.i("Joyride", "Connected in ${SystemClock.elapsedRealtime()-start} ms")
+    }
+
+    internal fun setMicrophoneMuted(value: Boolean) {
+        if (active === this) microphone?.mute(value)
     }
 
     private fun captureSize() = SkydiveVideo.captureSize(screen.width(), screen.height())

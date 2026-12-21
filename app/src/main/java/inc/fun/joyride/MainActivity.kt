@@ -402,8 +402,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun options(anchor: View) {
-        if (live || pendingStart || signing || popup != null) return
+        if (pendingStart || signing || popup != null) return
         val options = PopupMenu(this, anchor, Gravity.END, 0, R.style.InstantPopupMenu)
+        val session = SkydiveForeground.active
+        if (session != null) {
+            val current = session.muted ?: return
+            options.menu.add(if (current) R.string.unmute_microphone else R.string.mute_microphone).setOnMenuItemClickListener {
+                session.setMicrophoneMuted(!current)
+                true
+            }
+            options.setOnDismissListener { popup = null }
+            popup = options
+            return options.show()
+        }
         options.menu.add(R.string.add_widget).setOnMenuItemClickListener {
             addWidget()
             true

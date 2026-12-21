@@ -26,14 +26,20 @@ class LoopbackTest {
         check(send(DataChannel.Buffer(ByteBuffer.wrap(value.toByteArray()), false)))
     }
 
-    @Test fun accessRefusalCrossesTheEmbeddedBridge(): Unit = runBlocking {
+    @Test fun startupErrorsCrossTheEmbeddedBridge(): Unit = runBlocking {
+        checkStartupError("access_denied", SkydiveCalls.Outcome.ACCESS_DENIED)
+        checkStartupError("rate_limit_exceeded", SkydiveCalls.Outcome.LIMITED)
+        checkStartupError("input_size_limit_exceeded", SkydiveCalls.Outcome.FAILED)
+    }
+
+    private suspend fun checkStartupError(code: String, expected: SkydiveCalls.Outcome) {
         val outcome = CompletableDeferred<SkydiveCalls.Outcome>()
         val calls = SkydiveCalls(context, {}, { fail("Unexpected session") },
             { outcome.complete(it) }) { _, _, _ -> fail("Unexpected input") }
         try {
             calls.post("start", JSONObject().put("id", "test").put("task", ""))
-            calls.post("event", """{"type":"error","error":{"code":"access_denied"}}""")
-            assertEquals(SkydiveCalls.Outcome.ACCESS_DENIED, withTimeout(5000) { outcome.await() })
+            calls.post("event", """{"type":"error","error":{"code":"$code"}}""")
+            assertEquals(expected, withTimeout(5000) { outcome.await() })
         } finally {
             calls.close()
         }

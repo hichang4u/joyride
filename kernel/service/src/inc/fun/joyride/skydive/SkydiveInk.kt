@@ -12,6 +12,34 @@ import org.json.JSONObject
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
+// Desktop Skydive's light palette in sRGB. Ink is opaque, so translucent
+// label and fill colors use their appearance over white, independent of theme.
+private val inkBlue = 0xff0088ff.toInt()
+
+private fun inkColor(name: String): Int = when (name.lowercase()) {
+    "red" -> 0xffff383c.toInt()
+    "orange" -> 0xffff8d28.toInt()
+    "yellow" -> 0xffffcc00.toInt()
+    "green" -> 0xff34c759.toInt()
+    "cyan" -> 0xff00c0e8.toInt()
+    "blue" -> inkBlue
+    "purple" -> 0xffcb30e0.toInt()
+    "pink" -> 0xffff2d55.toInt()
+    "white" -> Color.WHITE
+    "black" -> Color.BLACK
+    "gray", "grey" -> 0xff8e8e93.toInt()
+    "primary" -> 0xff272727.toInt()
+    "secondary", "placeholder" -> 0xff808080.toInt()
+    "tertiary" -> 0xffbdbdbd.toInt()
+    "quaternary", "primaryfill", "separator" -> 0xffe6e6e6.toInt()
+    "secondaryfill" -> 0xffebebeb.toInt()
+    "tertiaryfill" -> 0xfff3f3f3.toInt()
+    "quaternaryfill" -> 0xfff8f8f8.toInt()
+    "accent" -> 0xff007aff.toInt()
+    "link" -> 0xff0068da.toInt()
+    else -> runCatching { Color.parseColor(name) or Color.BLACK }.getOrDefault(inkBlue)
+}
+
 /** Committed artwork is local to one focused window. No bitmap of the underlying app is kept. */
 internal class SkydiveInk @JvmOverloads constructor(
     context: Context,
@@ -57,12 +85,7 @@ internal class SkydiveInk @JvmOverloads constructor(
         val thickness = size.coerceIn(1f, 64f) * width / pictureWidth
         val text = params.optString("text")
         val name = params.optString("color", if (text.isEmpty()) "blue" else "white")
-        val color = when (name.lowercase()) {
-            "blue" -> 0xff347aff.toInt()
-            "red" -> 0xffff4451.toInt()
-            "green" -> 0xff14bd79.toInt()
-            else -> runCatching { Color.parseColor(name) or Color.BLACK }.getOrDefault(0xff347aff.toInt())
-        }
+        val color = inkColor(name)
         val now = clock()
         if (text.isEmpty()) {
             val stroke = Path().apply {

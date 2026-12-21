@@ -4,7 +4,7 @@ An experimental port of OpenAI's Skydive to Android. **[Install Here](https://gi
 
 Joyride requires access to OpenAI’s Skydive, which is currently available to **ChatGPT Pro** users in supported regions outside the EU, Switzerland and the UK. See the [OpenAI announcement](https://openai.com/index/meet-skydive/) for full eligibility criteria.
 
-You’ll also need an ARM64 phone running **Android 13 or later**.
+The same APK works on 32-bit and 64-bit ARM phones running **Android 13 or later**.
 
 [![Discord](https://img.shields.io/discord/1544483755685585028?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/qYBbGmwBhr)
 
@@ -26,6 +26,8 @@ To launch from Quick Settings, open the **•••** menu, choose **Add to Quic
 To add a home screen widget, open the **•••** menu and choose [**Add Widget to Home**](docs/widget.png). Tap Joy in the widget to start a session. The widget stays empty until the session ends and Joy returns.
 
 During a session, Joyride shares your screen and microphone audio with OpenAI. Return to Joyride and tap **Stop** to end sharing. Sessions end automatically after 10 minutes.
+
+Choose **••• → Mute microphone** in Joyride while connecting or during a call. Screen sharing and remote control continue. Choose **Unmute microphone** in the same menu to speak again.
 
 ## Develop
 

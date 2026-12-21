@@ -1,0 +1,1 @@
+One APK now supports both 32-bit and 64-bit ARM phones running Android 13 or later. Pens and captions use Skydive’s desktop colors, including orange and pink.

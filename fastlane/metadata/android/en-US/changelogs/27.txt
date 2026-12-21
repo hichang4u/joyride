@@ -1,0 +1,1 @@
+Mute the microphone while connecting or during a session. Joyride now explains when you reach a Skydive usage limit and fixes a video issue that could disconnect a session.
